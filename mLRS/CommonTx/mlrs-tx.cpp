@@ -336,32 +336,10 @@ void sx_isr_handler(void)
 #ifndef STM32WL
         irq_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
 #endif
-        if (irq_status & SX_IRQ_RX_DONE) {
-            if (bind.IsInBind()) {
-                uint64_t bind_signature;
-                sx.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
-                if (bind_signature != bind.RxSignature) irq_status = 0; // not binding frame, so ignore it
-            } else {
-                uint16_t sync_word;
-                sx.ReadBuffer(0, (uint8_t*)&sync_word, 2); // rxStartBufferPointer is always 0, so no need for sx.GetRxBufferStatus()
-                if (sync_word != Config.FrameSyncWord) irq_status = 0; // not for us, so ignore it
-            }
-        }
     }
 #ifdef USE_SX2
     if (pending & 0x02) {
         irq2_status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
-        if (irq2_status & SX2_IRQ_RX_DONE) {
-            if (bind.IsInBind()) {
-                uint64_t bind_signature;
-                sx2.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
-                if (bind_signature != bind.RxSignature) irq2_status = 0;
-            } else {
-                uint16_t sync_word;
-                sx2.ReadBuffer(0, (uint8_t*)&sync_word, 2);
-                if (sync_word != Config.FrameSyncWord) irq2_status = 0;
-            }
-        }
     }
 #endif
 }
@@ -495,8 +473,9 @@ void pack_txcmdframe(tTxFrame* const frame, tFrameStats* const frame_stats, tRcD
 //           -> pack_txframe(...) or pack_txcmdframe(...)
 //   -> do_transmit_send(antenna)
 // receive
-//   isr:        -> irq_status
-//   isr loop:   -> do_receive(antenna)
+//   isr:        -> irq_pending
+//   isr loop:   -> irq_status
+//               -> do_receive(antenna)
 //               -> link_rx1_status
 //   post loop:  -> handle_receive(antenna) or handle_receive_none()
 //                  if valid -> process_received_frame(do_payload, frame)
@@ -620,16 +599,15 @@ uint8_t rx_status = RX_STATUS_INVALID; // this also signals that a frame was rec
     }
 
     // we don't need to read sx.GetRxBufferStatus(), but hey
-    // we could save 2 byte's time by not reading sync_word again, but hey
     sxReadFrame(antenna, &rxFrame, &rxFrame2, FRAME_TX_RX_LEN);
     res = (antenna == ANTENNA_1) ? check_rxframe(&rxFrame) : check_rxframe(&rxFrame2);
+
+    if (res == CHECK_ERROR_SYNCWORD) return RX_STATUS_NONE; // not for us, so ignore it
 
     if (res != CHECK_OK) {
         DBG_MAIN(dbg.puts("fail ");dbg.putc('\n');)
 //dbg.puts("fail a");dbg.putc(antenna+'0');dbg.puts(" ");dbg.puts(u8toHEX_s(res));dbg.putc('\n');
     }
-
-    if (res == CHECK_ERROR_SYNCWORD) return RX_STATUS_INVALID; // must not happen !
 
     // can be CHECK_ERROR_HEADER, CHECK_ERROR_CRC, CHECK_OK
 

@@ -313,13 +313,14 @@ void tBindBase::do_transmit(uint8_t antenna)
 
 uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 {
-    sxReadFrame(antenna, &rxBindFrame, &rxBindFrame, FRAME_TX_RX_LEN);
+    tRxBindFrame frame; // rxBindFrame is shared by both antennas, so don't overwrite it with a foreign frame
+    sxReadFrame(antenna, &frame, &frame, FRAME_TX_RX_LEN);
 
-    bool ok = (rxBindFrame.bind_signature == RxSignature);
-    if (ok) {
-        uint16_t crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);
-        ok = (crc == rxBindFrame.crc);
-    }
+    if (frame.bind_signature != RxSignature) return RX_STATUS_NONE; // not binding frame, so ignore it
+
+    rxBindFrame = frame;
+    uint16_t crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);
+    bool ok = (crc == rxBindFrame.crc);
 
     sxGetPacketStatus(antenna, &stats);
 
@@ -369,13 +370,14 @@ void tBindBase::do_transmit(uint8_t antenna)
 
 uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 {
-    sxReadFrame(antenna, &txBindFrame, &txBindFrame, FRAME_TX_RX_LEN);
+    tTxBindFrame frame; // txBindFrame is shared by both antennas, so don't overwrite it with a foreign frame
+    sxReadFrame(antenna, &frame, &frame, FRAME_TX_RX_LEN);
 
-    bool ok = (txBindFrame.bind_signature == TxSignature);
-    if (ok) {
-        uint16_t crc = fmav_crc_calculate((uint8_t*)&txBindFrame, FRAME_TX_RX_LEN - 2);
-        ok = (crc == txBindFrame.crc);
-    }
+    if (frame.bind_signature != TxSignature) return RX_STATUS_NONE; // not binding frame, so ignore it
+
+    txBindFrame = frame;
+    uint16_t crc = fmav_crc_calculate((uint8_t*)&txBindFrame, FRAME_TX_RX_LEN - 2);
+    bool ok = (crc == txBindFrame.crc);
 
 #ifndef USE_PRIVACY
     if (ok) {
